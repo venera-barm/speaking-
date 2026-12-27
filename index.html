@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Speaking Randomizer</title>
+<meta name="claude:search" content="A random English speaking topic generator. Draw a topic and question, think for 30 seconds, then speak against a 1, 2, 3 or 5 minute timer.">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;--ink:#111a52;--bg:#e6ecff;--c1:#7894ff;--c2:#aac4ff;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--ink:#f0f2ff;--bg:#0f1438;--c1:#3c55d6;--c2:#222f80}}
+:root[data-theme="dark"]{--ink:#f0f2ff;--bg:#0f1438;--c1:#3c55d6;--c2:#222f80}
+*{box-sizing:inherit}html,body{height:100%}
+body{margin:0;color:var(--ink);background:var(--bg) radial-gradient(ellipse 75% 55% at 50% 45%,var(--c1),var(--c2) 50%,var(--bg) 100%) fixed;font:400 17px/1.4 "Bricolage Grotesque",system-ui,sans-serif;text-align:center;-webkit-tap-highlight-color:transparent}
+main{min-height:100%;display:flex;flex-direction:column;padding:1rem;max-width:36rem;margin:auto;cursor:pointer;user-select:none}
+#stage{flex:1;display:flex;flex-direction:column;justify-content:center}
+#topic{font-size:clamp(2.6rem,13vw,4.5rem);line-height:1.05;margin:0 0 1rem}
+#q{font-size:1.5rem;margin:0}
+#phase{margin:2rem 0 0;min-height:1.4em}
+#time{font-size:clamp(4.5rem,25vw,7.5rem);font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+button,summary{font:inherit;color:inherit;background:none;border:0;padding:.6rem;cursor:pointer;opacity:.65}
+button[aria-pressed="true"]{opacity:1;font-weight:700}
+#mins{display:flex;justify-content:center;gap:.5rem}
+.spin{opacity:.5}
+details{user-select:text;cursor:auto}summary{list-style:none}summary::-webkit-details-marker{display:none}
+textarea{width:100%;height:12rem;padding:.75rem;font:inherit;font-size:1rem;color:inherit;background:var(--bg);border:0;border-radius:1rem}
+label{display:block;margin:.5rem 0;text-align:left}
+:fullscreen{background:var(--bg);overflow:auto}
+</style>
+</head>
+<body>
+<main>
+<div id="stage"><h1 id="topic">Ready?</h1><p id="q">Tap anywhere to spin</p>
+<p id="phase" aria-live="polite"></p><div id="time"></div></div>
+<div id="mins"></div>
+<div><button id="main">New topic</button></div>
+<details><summary>Settings</summary>
+<label><input type="checkbox" id="manual"> Stop each line by tap or Space</label>
+<label><input type="checkbox" id="sound" checked> Sound</label>
+<label for="list">Topics, one per line: Topic | Question</label>
+<textarea id="list"></textarea>
+<div class="row"><button id="reset">Restore original list</button></div>
+</details>
+</main>
+<script>
+const original=`Travel|What is the most memorable trip you have ever taken, and why?
+Food|If you could eat only one cuisine for a year, which would it be?
+Work|What makes a job truly satisfying?
+Technology|Which invention would you find hardest to live without?
+Friendship|What makes someone a good friend?
+Childhood|What did you love doing as a child that you miss now?
+Education|What should schools teach that they usually don’t?
+Money|Can money buy happiness?
+Health|What small habit has the biggest effect on how you feel?
+Movies|Which film would you recommend to everyone, and why?
+Books|Has a book ever changed your mind about something?
+Music|How does music affect your mood?
+Cities|Would you rather live in a big city or a small town?
+Social media|Has social media made people more or less connected?
+Environment|What can one person really do for the planet?
+Success|How do you personally define success?
+Time|If you had one extra hour every day, how would you use it?
+Fear|Tell about a fear you have overcome or would like to overcome.
+Languages|What is the hardest part of learning a new language?
+Family|Which family tradition would you like to keep?
+Sports|Should everyone play a sport?
+Future|What will everyday life look like in 30 years?
+Artificial intelligence|Which tasks should we never hand over to AI?
+Home|What makes a place feel like home?
+Shopping|Do you prefer shopping online or in person?
+Hobbies|What hobby would you start if you had unlimited time?
+Advice|What is the best advice you have ever received?
+Animals|Is it right to keep animals in zoos?
+Fashion|What do clothes say about a person?
+Mistakes|Describe a mistake that taught you something useful.
+Remote work|Is working from home better than working in an office?
+Weekends|Describe your perfect weekend.
+Fame|Would you like to be famous? Why or why not?
+Heroes|Who do you admire, and what have they done?
+Change|What is one thing you would change about your country?
+Seasons|Which season suits your personality best?`;
+const load=k=>{try{return localStorage.getItem(k)}catch(e){return null}},save=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+const $=id=>document.getElementById(id);
+let pool=[],mins=2,phase='idle',left=0,total=1,end=0,paused=false,tick,ac;
+const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+function beep(n){if(!$('sound').checked)return;try{for(let i=0;i<n;i++){const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*.3;o.frequency.value=880;g.gain.value=.15;o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.18)}}catch(e){}}
+function paint(){$('time').textContent=phase==='idle'?'':fmt(Math.ceil(left/1000));if(phase==='think'||phase==='speak')$('phase').textContent=paused?'Paused, tap to resume':phase==='think'?'Think. Tap to start speaking':'Speak. Tap to pause'}
+function start(p,sec){clearInterval(tick);phase=p;total=left=sec*1000;end=Date.now()+left;paused=false;tick=setInterval(run,100);paint()}
+function run(){if(paused)return;left=Math.max(0,end-Date.now());if(!left){if(phase==='think'){beep(1);start('speak',mins*60);return}clearInterval(tick);phase='done';$('phase').textContent='Time’s up. Well done!';beep(3)}paint()}
+let reels=[],spin;
+const parse=()=>$('list').value.split('\n').map(l=>l.split('|').map(x=>x.trim())).filter(x=>x[0]&&x[1]);
+const any=a=>a[Math.random()*a.length|0];
+function stop(){const r=reels.shift();if(!r)return;const el=$(r[0]);el.textContent=r[1];el.className='';beep(1);if(!reels.length){clearInterval(spin);start('think',30)}}
+function go(){if(reels.length){if($('manual').checked)stop();return}
+const all=parse();if(!all.length){$('q').textContent='Add lines in Settings: Topic | Question';return}
+try{ac=ac||new AudioContext();ac.resume()}catch(e){}
+pool=pool.filter(x=>all.some(y=>y.join()===x.join()));if(!pool.length)pool=all;
+const [t,q]=pool.splice(Math.random()*pool.length|0,1)[0];
+clearInterval(tick);phase='idle';left=mins*60000;paused=false;paint();
+reels=[['topic',t],['q',q]];$('phase').textContent=$('manual').checked?'Tap to stop':'';
+const man=$('manual').checked;
+spin=setInterval(()=>reels.forEach(r=>{const el=$(r[0]);el.textContent=any(all)[r[0]==='q'?1:0];el.className='spin'}),90);
+if(!man){setTimeout(stop,1200);setTimeout(stop,2200)}}
+$('main').onclick=go;
+function tap(){if(reels.length){if($('manual').checked)stop()}else if(phase==='think')start('speak',mins*60);else if(phase==='speak'){paused=!paused;if(!paused)end=Date.now()+left;paint()}else go()}
+document.addEventListener('keydown',e=>{if(e.code==='Space'&&!/TEXTAREA|INPUT|BUTTON|SUMMARY/.test(e.target.tagName)){e.preventDefault();tap()}});
+document.querySelector('main').onclick=e=>{if(!e.target.closest('button,details'))tap()};
+$('list').value=load('list')||original;
+$('list').oninput=()=>{save('list',$('list').value);pool=[]};
+$('reset').onclick=()=>{$('list').value=original;save('list',original);pool=[]};
+[1,2,3,5].forEach(m=>{const b=document.createElement('button');b.textContent=m+' min';b.setAttribute('aria-pressed',m===mins);b.onclick=()=>{mins=m;[...$('mins').children].forEach(c=>c.setAttribute('aria-pressed',c===b));if(phase==='speak')start('speak',m*60);else if(phase!=='think'){phase='idle';left=m*60000;$('phase').textContent='';paint()}};$('mins').append(b)});
+</script>
+</body>
+</html>
